@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+
+{% block title %}Files - Camera Stream{% endblock %}
+{% block nav_files %}class="active"{% endblock %}
+
+{% block extra_style %}
+h1 {
+    color: #333;
+    margin-top: 0;
+}
+h2 {
+    color: #666;
+    border-bottom: 2px solid #007bff;
+    padding-bottom: 10px;
+    margin-top: 30px;
+}
+.file-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 20px;
+    margin-top: 20px;
+}
+.file-card {
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 15px;
+    background: #fafafa;
+    transition: transform 0.2s;
+}
+.file-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+}
+.file-card h3 {
+    margin: 0 0 10px 0;
+    font-size: 14px;
+    color: #333;
+    word-break: break-all;
+}
+.file-info {
+    font-size: 12px;
+    color: #666;
+    margin: 5px 0;
+}
+.file-preview {
+    margin: 10px 0;
+    max-width: 100%;
+}
+.file-preview img {
+    width: 100%;
+    height: auto;
+    border-radius: 4px;
+}
+.file-preview video {
+    width: 100%;
+    height: auto;
+    border-radius: 4px;
+}
+.file-actions {
+    margin-top: 10px;
+    display: flex;
+    gap: 10px;
+}
+.btn {
+    padding: 8px 16px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 14px;
+    text-decoration: none;
+    display: inline-block;
+    text-align: center;
+}
+.btn-primary {
+    background-color: #007bff;
+    color: white;
+}
+.btn-primary:hover {
+    background-color: #0056b3;
+}
+.btn-danger {
+    background-color: #dc3545;
+    color: white;
+}
+.btn-danger:hover {
+    background-color: #c82333;
+}
+.loading {
+    text-align: center;
+    padding: 40px;
+    color: #666;
+}
+.empty {
+    text-align: center;
+    padding: 40px;
+    color: #999;
+}
+{% endblock %}
+
+{% block content %}
+
+<h2>Video Recordings</h2>
+<div id="videos-list" class="file-grid">
+    <div class="loading">Loading videos...</div>
+</div>
+
+<h2>Motion Events</h2>
+<div id="motion-list" class="file-grid">
+    <div class="loading">Loading images...</div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    function formatBytes(bytes) {
+        if (bytes === 0) return '0 Bytes';
+        const k = 1024;
+        const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
+    }
+
+    function deleteFile(fileType, filename, cardElement) {
+        if (!confirm(`Are you sure you want to delete ${filename}?`)) {
+            return;
+        }
+
+        fetch(`/delete/${fileType}/${filename}`, {
+            method: 'DELETE'
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                cardElement.remove();
+                alert('File deleted successfully');
+            } else {
+                alert('Error deleting file: ' + data.error);
+            }
+        })
+        .catch(error => {
+            alert('Error deleting file: ' + error);
+        });
+    }
+
+    function loadFiles() {
+        fetch('/api/list_files')
+            .then(response => response.json())
+            .then(data => {
+                // Load videos
+                const videosList = document.getElementById('videos-list');
+                if (data.videos.length === 0) {
+                    videosList.innerHTML = '<div class="empty">No videos yet</div>';
+                } else {
+                    videosList.innerHTML = data.videos.map(file => `
+                        <div class="file-card" id="video-${file.name}">
+                            <h3>🎬 ${file.name}</h3>
+                            <div class="file-preview">
+                                <video controls>
+                                    <source src="${file.url}" type="video/mp4">
+                                    Your browser does not support the video tag.
+                                </video>
+                            </div>
+                            <div class="file-info">📊 Size: ${formatBytes(file.size)}</div>
+                            <div class="file-info">🕒 Modified: ${file.modified}</div>
+                            <div class="file-actions">
+                                <a href="${file.url}" class="btn btn-primary" download>⬇️ Download</a>
+                                <button class="btn btn-danger" onclick="deleteFile('videos', '${file.name}', document.getElementById('video-${file.name}'))">🗑️ Delete</button>
+                            </div>
+                        </div>
+                    `).join('');
+                }
+
+                // Load motion events
+                const motionList = document.getElementById('motion-list');
+                if (data.motion_events.length === 0) {
+                    motionList.innerHTML = '<div class="empty">No motion events yet</div>';
+                } else {
+                    motionList.innerHTML = data.motion_events.map(file => `
+                        <div class="file-card" id="motion-${file.name}">
+                            <h3>📸 ${file.name}</h3>
+                            <div class="file-preview">
+                                <img src="${file.url}" alt="${file.name}">
+                            </div>
+                            <div class="file-info">📊 Size: ${formatBytes(file.size)}</div>
+                            <div class="file-info">🕒 Modified: ${file.modified}</div>
+                            <div class="file-actions">
+                                <a href="${file.url}" class="btn btn-primary" download>⬇️ Download</a>
+                                <button class="btn btn-danger" onclick="deleteFile('motion_events', '${file.name}', document.getElementById('motion-${file.name}'))">🗑️ Delete</button>
+                            </div>
+                        </div>
+                    `).join('');
+                }
+            })
+            .catch(error => {
+                console.error('Error loading files:', error);
+                document.getElementById('videos-list').innerHTML = '<div class="empty">Error loading videos</div>';
+                document.getElementById('motion-list').innerHTML = '<div class="empty">Error loading images</div>';
+            });
+    }
+
+    // Load files on page load
+    loadFiles();
+
+    // Refresh every 30 seconds
+    setInterval(loadFiles, 30000);
+</script>
+{% endblock %}

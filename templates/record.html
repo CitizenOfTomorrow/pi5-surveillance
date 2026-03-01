@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+
+{% block title %}Record - Camera Stream{% endblock %}
+{% block nav_record %}class="active"{% endblock %}
+
+{% block extra_style %}
+h1 {
+    color: #333;
+    margin-bottom: 20px;
+}
+.video-preview {
+    margin: 20px 0;
+    text-align: center;
+}
+.video-preview img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 8px;
+    box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+}
+.controls {
+    text-align: center;
+    margin: 30px 0;
+}
+.btn {
+    padding: 12px 30px;
+    font-size: 18px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.3s;
+}
+.btn-start {
+    background-color: #e74c3c;
+    color: white;
+}
+.btn-start:hover {
+    background-color: #c0392b;
+}
+.btn-stop {
+    background-color: #95a5a6;
+    color: white;
+}
+.btn-stop:hover {
+    background-color: #7f8c8d;
+}
+.status {
+    text-align: center;
+    margin: 20px 0;
+    padding: 15px;
+    background: #ecf0f1;
+    border-radius: 6px;
+}
+.status.recording {
+    background: #e74c3c;
+    color: white;
+    animation: pulse 1.5s infinite;
+}
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.7; }
+}
+{% endblock %}
+
+{% block content %}
+
+<div class="video-preview">
+    <img src="/video_feed" alt="Live Camera Feed">
+</div>
+
+<div class="status" id="status">
+    ⏸️ Not Recording
+</div>
+
+<div class="controls">
+    <button id="recordBtn" class="btn btn-start" onclick="toggleRecording()">
+        🔴 Start Recording
+    </button>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    let isRecording = false;
+
+    function updateStatus() {
+        fetch('/recording_status')
+            .then(response => response.json())
+            .then(data => {
+                isRecording = data.recording;
+                updateUI();
+            });
+    }
+
+    function updateUI() {
+        const btn = document.getElementById('recordBtn');
+        const status = document.getElementById('status');
+
+        if (isRecording) {
+            btn.textContent = '⏹️ Stop Recording';
+            btn.className = 'btn btn-stop';
+            status.textContent = '🔴 Recording...';
+            status.className = 'status recording';
+        } else {
+            btn.textContent = '🔴 Start Recording';
+            btn.className = 'btn btn-start';
+            status.textContent = '⏸️ Not Recording';
+            status.className = 'status';
+        }
+    }
+
+    function toggleRecording() {
+        fetch('/toggle_recording', {
+            method: 'POST'
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.error) {
+                alert('Error: ' + data.error);
+            } else {
+                isRecording = data.recording;
+                updateUI();
+                if (!isRecording) {
+                    alert('Recording saved: ' + data.filename);
+                }
+            }
+        })
+        .catch(error => {
+            alert('Error: ' + error);
+        });
+    }
+
+    // Update status on load
+    updateStatus();
+
+    // Poll status every 2 seconds
+    setInterval(updateStatus, 2000);
+</script>
+{% endblock %}

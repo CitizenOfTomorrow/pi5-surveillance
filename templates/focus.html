@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+
+{% block title %}Focus - Camera Stream{% endblock %}
+{% block nav_focus %}class="active"{% endblock %}
+
+{% block extra_style %}
+h1 {
+    color: #333;
+    margin-bottom: 20px;
+}
+.video-preview {
+    margin: 20px 0;
+    text-align: center;
+}
+.video-preview img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 8px;
+    box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+}
+.controls {
+    margin: 30px 0;
+}
+.control-group {
+    margin: 20px 0;
+    padding: 20px;
+    background: #f8f9fa;
+    border-radius: 8px;
+}
+.control-group h3 {
+    margin-bottom: 15px;
+    color: #2c3e50;
+}
+.btn-group {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.btn {
+    padding: 10px 20px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 16px;
+    transition: all 0.3s;
+}
+.btn-primary {
+    background-color: #3498db;
+    color: white;
+}
+.btn-primary:hover {
+    background-color: #2980b9;
+}
+.btn-primary.active {
+    background-color: #27ae60;
+}
+.slider-container {
+    margin: 15px 0;
+}
+.slider {
+    width: 100%;
+    height: 8px;
+    border-radius: 4px;
+    background: #ddd;
+    outline: none;
+}
+.slider-value {
+    display: inline-block;
+    margin-left: 15px;
+    font-weight: bold;
+    color: #2c3e50;
+}
+.preset-buttons {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 10px;
+    margin-top: 15px;
+}
+{% endblock %}
+
+{% block content %}
+<h1>🎯 Focus Control</h1>
+
+<div class="video-preview">
+    <img src="/video_feed" alt="Live Camera Feed">
+</div>
+
+<div class="controls">
+    <div class="control-group">
+        <h3>Focus Mode</h3>
+        <div class="btn-group">
+            <button id="manualBtn" class="btn btn-primary" onclick="setFocusMode(0)">
+                ✋ Manual
+            </button>
+            <button id="autoBtn" class="btn btn-primary" onclick="setFocusMode(1)">
+                🎯 Auto (Trigger)
+            </button>
+            <button id="continuousBtn" class="btn btn-primary" onclick="setFocusMode(2)">
+                🔄 Continuous
+            </button>
+        </div>
+    </div>
+
+    <div class="control-group">
+        <h3>Manual Focus Position</h3>
+        <div class="slider-container">
+            <input type="range" min="0" max="35" step="0.1" value="0" 
+                   class="slider" id="focusSlider" 
+                   oninput="updateSliderValue(this.value)"
+                   onchange="setFocusPosition(this.value)">
+            <span class="slider-value" id="sliderValue">0.0</span>
+        </div>
+        <div class="preset-buttons">
+            <button class="btn btn-primary" onclick="setPreset(0)">∞ Infinity</button>
+            <button class="btn btn-primary" onclick="setPreset(5)">Far (5)</button>
+            <button class="btn btn-primary" onclick="setPreset(10)">Medium (10)</button>
+            <button class="btn btn-primary" onclick="setPreset(20)">Near (20)</button>
+            <button class="btn btn-primary" onclick="setPreset(35)">Close (35)</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    function updateSliderValue(value) {
+        document.getElementById('sliderValue').textContent = parseFloat(value).toFixed(1);
+    }
+
+    function setFocusMode(mode) {
+        fetch('/set_focus_mode', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ mode: mode })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                updateModeButtons(mode);
+            } else {
+                alert('Error: ' + data.error);
+            }
+        })
+        .catch(error => {
+            alert('Error: ' + error);
+        });
+    }
+
+    function setFocusPosition(position) {
+        fetch('/set_focus_position', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ position: parseFloat(position) })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                console.log('Focus set to:', data.actual_position);
+            } else {
+                alert('Error: ' + data.error);
+            }
+        })
+        .catch(error => {
+            alert('Error: ' + error);
+        });
+    }
+
+    function setPreset(value) {
+        document.getElementById('focusSlider').value = value;
+        updateSliderValue(value);
+        setFocusPosition(value);
+    }
+
+    function updateModeButtons(activeMode) {
+        document.getElementById('manualBtn').classList.toggle('active', activeMode === 0);
+        document.getElementById('autoBtn').classList.toggle('active', activeMode === 1);
+        document.getElementById('continuousBtn').classList.toggle('active', activeMode === 2);
+    }
+
+    function loadCurrentStatus() {
+        fetch('/get_focus_status')
+            .then(response => response.json())
+            .then(data => {
+                if (!data.error) {
+                    updateModeButtons(data.mode);
+                    document.getElementById('focusSlider').value = data.position;
+                    updateSliderValue(data.position);
+                }
+            })
+            .catch(error => {
+                console.error('Error loading status:', error);
+            });
+    }
+
+    loadCurrentStatus();
+</script>
+{% endblock %}

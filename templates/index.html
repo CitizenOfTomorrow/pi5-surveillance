@@ -1,0 +1,247 @@
+{% extends "base.html" %}
+
+{% block title %}Home - Camera Stream{% endblock %}
+{% block nav_home %}class="active"{% endblock %}
+
+{% block extra_style %}
+.hero {
+    text-align: center;
+    padding: 40px 20px;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    border-radius: 8px;
+    margin-bottom: 30px;
+}
+.hero h1 {
+    font-size: 36px;
+    margin-bottom: 10px;
+}
+.hero p {
+    font-size: 18px;
+    opacity: 0.9;
+}
+.stream-section {
+    background: #f8f9fa;
+    padding: 20px;
+    border-radius: 8px;
+    margin-bottom: 30px;
+}
+.stream-container {
+    text-align: center;
+}
+.stream-container img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 8px;
+    box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+}
+.controls-section {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 20px;
+    margin-bottom: 30px;
+}
+.control-card {
+    background: #f8f9fa;
+    padding: 20px;
+    border-radius: 8px;
+    border-left: 4px solid #3498db;
+}
+.control-card h3 {
+    color: #2c3e50;
+    margin-bottom: 15px;
+    font-size: 20px;
+}
+.recording-controls {
+    text-align: center;
+}
+.status {
+    margin: 15px 0;
+    padding: 15px;
+    background: #ecf0f1;
+    border-radius: 6px;
+    font-size: 16px;
+    font-weight: 500;
+}
+.status.recording {
+    background: #e74c3c;
+    color: white;
+    animation: pulse 1.5s infinite;
+}
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.7; }
+}
+.btn {
+    padding: 12px 30px;
+    font-size: 18px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.3s;
+    width: 100%;
+}
+.btn-start {
+    background-color: #e74c3c;
+    color: white;
+}
+.btn-start:hover {
+    background-color: #c0392b;
+}
+.btn-stop {
+    background-color: #95a5a6;
+    color: white;
+}
+.btn-stop:hover {
+    background-color: #7f8c8d;
+}
+.stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 15px;
+}
+.stat-item {
+    background: white;
+    padding: 15px;
+    border-radius: 6px;
+    text-align: center;
+}
+.stat-item .label {
+    color: #7f8c8d;
+    font-size: 12px;
+    margin-bottom: 5px;
+    text-transform: uppercase;
+}
+.stat-item .value {
+    color: #2c3e50;
+    font-size: 24px;
+    font-weight: bold;
+}
+.quick-links {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.quick-link {
+    display: block;
+    padding: 12px;
+    background: white;
+    color: #3498db;
+    text-decoration: none;
+    border-radius: 6px;
+    text-align: center;
+    transition: all 0.3s;
+}
+.quick-link:hover {
+    background: #3498db;
+    color: white;
+    transform: translateX(5px);
+}
+{% endblock %}
+
+{% block content %}
+<div class="stream-section">
+    <div class="stream-container">
+        <img src="/video_feed" alt="Live Camera Feed">
+    </div>
+</div>
+
+<div class="controls-section">
+    <div class="control-card">
+        <h3>Recording</h3>
+        <div class="recording-controls">
+            <div class="status" id="status">
+                Ready
+            </div>
+            <button id="recordBtn" class="btn btn-start" onclick="toggleRecording()">
+                🔴 Start Recording
+            </button>
+        </div>
+    </div>
+
+    <div class="control-card">
+        <h3>Info</h3>
+        <div class="stats-grid">
+            <div class="stat-item">
+                <div class="label">Status</div>
+                <div class="value" style="color: #27ae60; font-size: 18px;">● Online</div>
+            </div>
+            <div class="stat-item">
+                <div class="label">Resolution</div>
+                <div class="value" style="font-size: 16px;">1920x1080</div>
+            </div>
+            <div class="stat-item">
+                <div class="label">Format</div>
+                <div class="value" style="font-size: 18px;">MJPEG</div>
+            </div>
+            <div class="stat-item">
+                <div class="label">Recording</div>
+                <div class="value" style="font-size: 18px;" id="rec-format">MP4</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    let isRecording = false;
+
+    function updateStatus() {
+        fetch('/recording_status')
+            .then(response => response.json())
+            .then(data => {
+                isRecording = data.recording;
+                updateUI();
+            })
+            .catch(error => {
+                console.error('Error fetching status:', error);
+            });
+    }
+
+    function updateUI() {
+        const btn = document.getElementById('recordBtn');
+        const status = document.getElementById('status');
+
+        if (isRecording) {
+            btn.textContent = '⏹️ Stop Recording';
+            btn.className = 'btn btn-stop';
+            status.textContent = '🔴 Recording...';
+            status.className = 'status recording';
+        } else {
+            btn.textContent = '🔴 Start Recording';
+            btn.className = 'btn btn-start';
+            status.textContent = 'Ready';
+            status.className = 'status';
+        }
+    }
+
+    function toggleRecording() {
+        fetch('/toggle_recording', {
+            method: 'POST'
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.error) {
+                alert('Error: ' + data.error);
+            } else {
+                isRecording = data.recording;
+                updateUI();
+                if (!isRecording) {
+                    alert('Recording saved: ' + data.filename);
+                }
+            }
+        })
+        .catch(error => {
+            alert('Error: ' + error);
+        });
+    }
+
+    // Update status on load
+    updateStatus();
+
+    // Poll status every 2 seconds
+    setInterval(updateStatus, 2000);
+</script>
+{% endblock %}
