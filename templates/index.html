@@ -95,6 +95,35 @@
 .btn-stop:hover {
     background-color: #7f8c8d;
 }
+.btn-telegram {
+    background-color: #0088cc;
+    color: white;
+}
+.btn-telegram:hover {
+    background-color: #006699;
+}
+.btn-telegram:disabled {
+    background-color: #95a5a6;
+    cursor: not-allowed;
+}
+.telegram-input {
+    width: 100%;
+    padding: 10px;
+    margin-bottom: 10px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    font-size: 15px;
+    box-sizing: border-box;
+    resize: vertical;
+}
+.telegram-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+    font-size: 14px;
+    color: #555;
+}
 .stats-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -180,6 +209,19 @@
             </div>
         </div>
     </div>
+
+    <div class="control-card">
+        <h3>📬 Send Alert</h3>
+        <textarea id="telegramMessage" class="telegram-input" rows="3" placeholder="Type a message to send to yourself..."></textarea>
+        <div class="telegram-option">
+            <input type="checkbox" id="telegramSnapshot">
+            <label for="telegramSnapshot">Include live snapshot</label>
+        </div>
+        <button id="telegramBtn" class="btn btn-telegram" onclick="sendTelegram()">
+            ✈️ Send via Telegram
+        </button>
+        <div class="status" id="telegramStatus" style="display:none; margin-top: 12px;"></div>
+    </div>
 </div>
 
 {% endblock %}
@@ -235,6 +277,54 @@
         })
         .catch(error => {
             alert('Error: ' + error);
+        });
+    }
+
+    function sendTelegram() {
+        const message = document.getElementById('telegramMessage').value.trim();
+        const snapshot = document.getElementById('telegramSnapshot').checked;
+        const btn = document.getElementById('telegramBtn');
+        const statusEl = document.getElementById('telegramStatus');
+
+        if (!message) {
+            alert('Please enter a message.');
+            return;
+        }
+
+        btn.disabled = true;
+        btn.textContent = '⏳ Sending...';
+        statusEl.style.display = 'none';
+
+        fetch('/send_telegram', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message, snapshot })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.error) {
+                statusEl.textContent = '❌ Error: ' + data.error;
+                statusEl.style.background = '#e74c3c';
+                statusEl.style.color = 'white';
+            } else {
+                statusEl.textContent = '✅ Message sent!';
+                statusEl.style.background = '#27ae60';
+                statusEl.style.color = 'white';
+                document.getElementById('telegramMessage').value = '';
+                document.getElementById('telegramSnapshot').checked = false;
+            }
+            statusEl.style.display = 'block';
+            setTimeout(() => statusEl.style.display = 'none', 4000);
+        })
+        .catch(err => {
+            statusEl.textContent = '❌ Error: ' + err;
+            statusEl.style.background = '#e74c3c';
+            statusEl.style.color = 'white';
+            statusEl.style.display = 'block';
+        })
+        .finally(() => {
+            btn.disabled = false;
+            btn.textContent = '✈️ Send via Telegram';
         });
     }
 

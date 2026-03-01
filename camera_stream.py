@@ -9,8 +9,16 @@ import threading
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import subprocess
+from dotenv import load_dotenv
+import sendtelegram
+
+load_dotenv()
 
 app = Flask(__name__)
+
+# --- Telegram config ---
+TELEGRAM_API_KEY = os.getenv('TELEGRAM_API_KEY')
+TELEGRAM_CHAT_ID = os.getenv('TELEGRAM_CHAT_ID')
 
 # Initialize the camera
 camera = Picamera2()
@@ -307,6 +315,28 @@ def delete_file(file_type, filename):
         
         os.remove(filepath)
         return jsonify({'success': True, 'message': f'Deleted {filename}'})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/send_telegram', methods=['POST'])
+def send_telegram():
+    try:
+        data = request.get_json() or {}
+        message = data.get('message', '').strip()
+        include_snapshot = data.get('snapshot', False)
+
+        if not message:
+            return jsonify({'error': 'No message provided'}), 400
+
+        if include_snapshot:
+            frame = camera.capture_array()
+            snapshot_path = '/tmp/telegram_snapshot.jpg'
+            cv2.imwrite(snapshot_path, frame)
+            sendtelegram.send_photo(TELEGRAM_API_KEY, TELEGRAM_CHAT_ID, snapshot_path, caption=message)
+        else:
+            sendtelegram.send_message(TELEGRAM_API_KEY, TELEGRAM_CHAT_ID, message)
+
+        return jsonify({'success': True})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
