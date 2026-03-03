@@ -1,2 +1,4 @@
 *.jpg
 *.mp4
+.env
+__pycache__/
