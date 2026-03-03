@@ -166,6 +166,102 @@
     color: white;
     transform: translateX(5px);
 }
+.toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 15px;
+}
+.toggle-label {
+    font-size: 16px;
+    font-weight: 500;
+    color: #2c3e50;
+}
+.toggle-switch {
+    position: relative;
+    width: 56px;
+    height: 28px;
+}
+.toggle-switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+.toggle-slider {
+    position: absolute;
+    inset: 0;
+    background-color: #95a5a6;
+    border-radius: 28px;
+    cursor: pointer;
+    transition: background-color 0.3s;
+}
+.toggle-slider:before {
+    content: '';
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    left: 3px;
+    top: 3px;
+    background-color: white;
+    border-radius: 50%;
+    transition: transform 0.3s;
+}
+.toggle-switch input:checked + .toggle-slider {
+    background-color: #27ae60;
+}
+.toggle-switch input:checked + .toggle-slider:before {
+    transform: translateX(28px);
+}
+.motion-status {
+    padding: 12px;
+    border-radius: 6px;
+    font-size: 14px;
+    background: #ecf0f1;
+    color: #555;
+}
+.motion-status.active {
+    background: #eafaf1;
+    color: #1e8449;
+    border-left: 4px solid #27ae60;
+}
+.motion-last {
+    margin-top: 10px;
+    font-size: 13px;
+    color: #7f8c8d;
+}
+.motion-last span {
+    font-weight: 600;
+    color: #2c3e50;
+}
+.control-card.inactive {
+    opacity: 0.5;
+    pointer-events: none;
+}
+.btn-surveillance-on {
+    background-color: #27ae60;
+    color: white;
+    margin-bottom: 10px;
+}
+.btn-surveillance-on:hover { background-color: #1e8449; }
+.btn-surveillance-off {
+    background-color: #e74c3c;
+    color: white;
+    margin-bottom: 10px;
+}
+.btn-surveillance-off:hover { background-color: #c0392b; }
+.surveillance-status {
+    padding: 12px;
+    border-radius: 6px;
+    font-size: 14px;
+    background: #ecf0f1;
+    color: #555;
+    text-align: center;
+}
+.surveillance-status.active {
+    background: #eafaf1;
+    color: #1e8449;
+    border-left: 4px solid #27ae60;
+}
 {% endblock %}
 
 {% block content %}
@@ -183,45 +279,44 @@
                 Ready
             </div>
             <button id="recordBtn" class="btn btn-start" onclick="toggleRecording()">
-                🔴 Start Recording
+                Start Recording
             </button>
         </div>
     </div>
 
-    <div class="control-card">
-        <h3>Info</h3>
-        <div class="stats-grid">
-            <div class="stat-item">
-                <div class="label">Status</div>
-                <div class="value" style="color: #27ae60; font-size: 18px;">● Online</div>
-            </div>
-            <div class="stat-item">
-                <div class="label">Resolution</div>
-                <div class="value" style="font-size: 16px;">1920x1080</div>
-            </div>
-            <div class="stat-item">
-                <div class="label">Format</div>
-                <div class="value" style="font-size: 18px;">MJPEG</div>
-            </div>
-            <div class="stat-item">
-                <div class="label">Recording</div>
-                <div class="value" style="font-size: 18px;" id="rec-format">MP4</div>
-            </div>
-        </div>
+    <div class="control-card" id="surveillanceCard">
+        <h3>Surveillance</h3>
+        <button id="surveillanceBtn" class="btn btn-surveillance-on" onclick="toggleSurveillance()">
+            Activate
+        </button>
+        <div class="surveillance-status" id="surveillanceStatus">⬜ Idle — camera inactive</div>
     </div>
 
-    <div class="control-card">
-        <h3>📬 Send Alert</h3>
+    <div class="control-card" id="motionCard">
+        <h3>Motion Detection</h3>
+        <div class="toggle-row">
+            <span class="toggle-label" id="motionToggleLabel">Disabled</span>
+            <label class="toggle-switch">
+                <input type="checkbox" id="motionToggle" onchange="toggleMotionDetection()">
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="motion-status" id="motionStatus">⬜ Detection is off</div>
+        <div class="motion-last">Last motion: <span id="lastMotion">—</span></div>
+    </div>
+
+<!--     <div class="control-card">
+        <h3>Send Alert</h3>
         <textarea id="telegramMessage" class="telegram-input" rows="3" placeholder="Type a message to send to yourself..."></textarea>
         <div class="telegram-option">
             <input type="checkbox" id="telegramSnapshot">
             <label for="telegramSnapshot">Include live snapshot</label>
         </div>
         <button id="telegramBtn" class="btn btn-telegram" onclick="sendTelegram()">
-            ✈️ Send via Telegram
+            Send via Telegram
         </button>
         <div class="status" id="telegramStatus" style="display:none; margin-top: 12px;"></div>
-    </div>
+    </div> -->
 </div>
 
 {% endblock %}
@@ -249,10 +344,10 @@
         if (isRecording) {
             btn.textContent = '⏹️ Stop Recording';
             btn.className = 'btn btn-stop';
-            status.textContent = '🔴 Recording...';
+            status.textContent = 'Recording...';
             status.className = 'status recording';
         } else {
-            btn.textContent = '🔴 Start Recording';
+            btn.textContent = 'Start Recording';
             btn.className = 'btn btn-start';
             status.textContent = 'Ready';
             status.className = 'status';
@@ -292,7 +387,7 @@
         }
 
         btn.disabled = true;
-        btn.textContent = '⏳ Sending...';
+        btn.textContent = 'Sending...';
         statusEl.style.display = 'none';
 
         fetch('/send_telegram', {
@@ -324,14 +419,76 @@
         })
         .finally(() => {
             btn.disabled = false;
-            btn.textContent = '✈️ Send via Telegram';
+            btn.textContent = 'Send via Telegram';
         });
     }
 
-    // Update status on load
-    updateStatus();
+    function applyState(data) {
+        // Surveillance button
+        const sBtn   = document.getElementById('surveillanceBtn');
+        const sStat  = document.getElementById('surveillanceStatus');
+        const mCard  = document.getElementById('motionCard');
 
-    // Poll status every 2 seconds
+        if (data.active) {
+            sBtn.textContent  = 'Deactivate';
+            sBtn.className    = 'btn btn-surveillance-off';
+            sStat.textContent = '🟢 Active — camera running';
+            sStat.className   = 'surveillance-status active';
+            mCard.classList.remove('inactive');
+        } else {
+            sBtn.textContent  = 'Activate';
+            sBtn.className    = 'btn btn-surveillance-on';
+            sStat.textContent = '⬜ Idle — camera inactive';
+            sStat.className   = 'surveillance-status';
+            mCard.classList.add('inactive');
+        }
+
+        // Motion toggle
+        const mToggle = document.getElementById('motionToggle');
+        const mLabel  = document.getElementById('motionToggleLabel');
+        const mStatus = document.getElementById('motionStatus');
+        const mLast   = document.getElementById('lastMotion');
+
+        mToggle.checked   = data.motion_enabled;
+        mLabel.textContent = data.motion_enabled ? 'Enabled' : 'Disabled';
+        mLast.textContent  = data.last_motion;
+
+        if (data.motion_enabled) {
+            mStatus.className   = 'motion-status active';
+            mStatus.textContent = '🟢 Watching for motion…';
+        } else {
+            mStatus.className   = 'motion-status';
+            mStatus.textContent = '⬜ Detection is off';
+        }
+    }
+
+    function pollState() {
+        fetch('/surveillance_status')
+            .then(r => r.json())
+            .then(applyState)
+            .catch(() => {});
+    }
+
+    function toggleSurveillance() {
+        fetch('/toggle_surveillance', { method: 'POST' })
+            .then(r => r.json())
+            .then(applyState)
+            .catch(() => {});
+    }
+
+    function toggleMotionDetection() {
+        fetch('/toggle_motion_detection', { method: 'POST' })
+            .then(r => r.json())
+            .then(data => {
+                // motion endpoint returns {enabled, last_motion} — wrap for applyState
+                fetch('/surveillance_status').then(r => r.json()).then(applyState);
+            })
+            .catch(() => {});
+    }
+
+    pollState();
+    updateStatus();
+    setInterval(pollState, 3000);
     setInterval(updateStatus, 2000);
 </script>
 {% endblock %}
