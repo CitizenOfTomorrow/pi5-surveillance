@@ -2,7 +2,7 @@
 
 A lightweight camera surveillance web app built for the **Raspberry Pi 5 + Camera Module 3** combination — hardware that the original motionEye project does not support (motionEye relies on the legacy `motion` daemon which predates the Pi 5's camera stack and has no libcamera/Picamera2 support).
 
-This app is built from scratch using [Picamera2](https://github.com/raspberrypi/picamera2), OpenCV, and Flask.
+This app is built using [Picamera2](https://github.com/raspberrypi/picamera2), OpenCV, and Flask.
 
 ---
 
@@ -16,7 +16,7 @@ This app is built from scratch using [Picamera2](https://github.com/raspberrypi/
 ### Motion detection
 - Runs as a background thread, independent of whether anyone is watching the stream
 - Algorithm modelled on the [Motion](https://motion-project.github.io/) daemon's approach:
-  - Grayscale-only pixel differencing against an **exponential moving average** reference frame (`½·N + ¼·N-1 + ⅛·N-2 …`) — naturally adapts to slow lighting changes
+  - Grayscale-only pixel differencing against an **exponential moving average** reference frame
   - Per-pixel **noise gate** to ignore camera sensor noise
   - **Erode → dilate** despeckle pass to remove isolated noise and merge real motion regions
   - Configurable changed-pixel count threshold
@@ -24,7 +24,6 @@ This app is built from scratch using [Picamera2](https://github.com/raspberrypi/
 - Sends an automatic **Telegram alert with the snapshot** attached
 
 ### Telegram integration
-- On-demand alerts: send yourself a text message or a live snapshot via a bot from the web UI
 - Automatic motion alerts: photo message sent whenever motion is detected (with debounce to avoid spam)
 
 ### Recording
