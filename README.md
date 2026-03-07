@@ -1,6 +1,6 @@
-# rpicam-stream
+# rpicam
 
-A lightweight camera surveillance web app built for the **Raspberry Pi 5 + Camera Module 3** combination — hardware that the original motionEye project does not support (motionEye relies on the legacy `motion` daemon which predates the Pi 5's camera stack and has no libcamera/Picamera2 support).
+A lightweight camera surveillance web app built for the **Raspberry Pi 5 + Camera Module 3** combination — based on motionEye OS but with hardware that the original motionEye project does not support (motionEye relies on the legacy `motion` daemon which predates the Pi 5's camera stack and has no libcamera/Picamera2 support).
 
 This app is built using [Picamera2](https://github.com/raspberrypi/picamera2), OpenCV, and Flask.
 
