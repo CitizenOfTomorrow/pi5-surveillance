@@ -16,6 +16,15 @@ load_dotenv()
 
 app = Flask(__name__)
 
+# --- Paths ---
+BASE_DIR          = os.path.dirname(os.path.abspath(__file__))
+MOTION_EVENTS_DIR = os.path.join(BASE_DIR, 'motion_events')
+VIDEOS_DIR        = os.path.join(BASE_DIR, 'videos')
+
+# Create storage directories on startup if they don't exist
+os.makedirs(MOTION_EVENTS_DIR, exist_ok=True)
+os.makedirs(VIDEOS_DIR, exist_ok=True)
+
 # --- Telegram config ---
 TELEGRAM_API_KEY = os.getenv('TELEGRAM_API_KEY')
 TELEGRAM_CHAT_ID = os.getenv('TELEGRAM_CHAT_ID')
@@ -25,7 +34,6 @@ MOTION_AREA_THRESHOLD   = int(os.getenv('MOTION_AREA_THRESHOLD', 5000))   # min 
 MOTION_NOISE_LEVEL      = int(os.getenv('MOTION_NOISE_LEVEL', 32))        # per-pixel change must exceed this (0-255)
 MOTION_EMA_ALPHA        = float(os.getenv('MOTION_EMA_ALPHA', 0.5))       # exponential moving average weight for new frame
 MOTION_DEBOUNCE_TIME    = float(os.getenv('MOTION_DEBOUNCE_TIME', 10.0))  # seconds between alerts
-MOTION_EVENTS_DIR       = '/home/oli/motioneye/motion_events'
 
 # Initialize the camera but do NOT start it — camera.start() is what burns CPU
 camera = Picamera2()
@@ -93,7 +101,6 @@ def motion_detection_loop():
     global last_motion_time, last_motion_str
 
     ref_frame = None  # float32 exponential moving average reference
-    os.makedirs(MOTION_EVENTS_DIR, exist_ok=True)
 
     while True:
         with motion_detection_lock:
@@ -215,6 +222,7 @@ def surveillance_status():
         'active': surveillance_active,
         'motion_enabled': motion_detection_enabled,
         'last_motion': last_motion_str,
+        'recording': is_recording,
     })
 
 @app.route('/toggle_surveillance', methods=['POST'])
@@ -227,9 +235,8 @@ def toggle_surveillance():
     if turning_on:
         camera.start()
         camera.set_controls({"AfMode": 0, "LensPosition": 0.0})
-        surveillance_event.set()   # wake the capture thread immediately
+        surveillance_event.set()
     else:
-        # Disable motion detection first, then stop the camera
         with motion_detection_lock:
             motion_detection_enabled = False
         surveillance_event.clear()
@@ -241,6 +248,7 @@ def toggle_surveillance():
         'active': surveillance_active,
         'motion_enabled': motion_detection_enabled,
         'last_motion': last_motion_str,
+        'recording': is_recording,
     })
 
 @app.route('/motion_detection_status')
@@ -283,10 +291,10 @@ def toggle_recording():
     with recording_lock:
         try:
             if not is_recording:
-                os.makedirs('/home/oli/motioneye/videos', exist_ok=True)
+                os.makedirs(VIDEOS_DIR, exist_ok=True)
                 timestamp = datetime.now(ZoneInfo('Europe/Helsinki')).strftime('%Y-%m-%dT%H:%M:%S%z')
-                temp_filename = f'/home/oli/motioneye/videos/recording_{timestamp}.h264'
-                current_recording_filename = f'/home/oli/motioneye/videos/recording_{timestamp}.mp4'
+                temp_filename = os.path.join(VIDEOS_DIR, f'recording_{timestamp}.h264')
+                current_recording_filename = os.path.join(VIDEOS_DIR, f'recording_{timestamp}.mp4')
                 encoder = H264Encoder(bitrate=10000000)
                 output = FileOutput(temp_filename)
                 camera.start_encoder(encoder, output)
@@ -368,14 +376,12 @@ def files_page():
 @app.route('/api/list_files')
 def list_files():
     try:
-        videos_dir = '/home/oli/motioneye/videos'
-        motion_dir = MOTION_EVENTS_DIR
         files_data = {'videos': [], 'motion_events': []}
 
-        if os.path.exists(videos_dir):
-            for filename in sorted(os.listdir(videos_dir), reverse=True):
+        if os.path.exists(VIDEOS_DIR):
+            for filename in sorted(os.listdir(VIDEOS_DIR), reverse=True):
                 if filename.endswith('.mp4'):
-                    filepath = os.path.join(videos_dir, filename)
+                    filepath = os.path.join(VIDEOS_DIR, filename)
                     stat = os.stat(filepath)
                     files_data['videos'].append({
                         'name': filename,
@@ -384,10 +390,10 @@ def list_files():
                         'url': f'/download/videos/{filename}'
                     })
 
-        if os.path.exists(motion_dir):
-            for filename in sorted(os.listdir(motion_dir), reverse=True):
+        if os.path.exists(MOTION_EVENTS_DIR):
+            for filename in sorted(os.listdir(MOTION_EVENTS_DIR), reverse=True):
                 if filename.endswith('.jpg'):
-                    filepath = os.path.join(motion_dir, filename)
+                    filepath = os.path.join(MOTION_EVENTS_DIR, filename)
                     stat = os.stat(filepath)
                     files_data['motion_events'].append({
                         'name': filename,
@@ -404,7 +410,7 @@ def list_files():
 def download_file(file_type, filename):
     try:
         if file_type == 'videos':
-            base_dir = '/home/oli/motioneye/videos'
+            base_dir = VIDEOS_DIR
             if not filename.endswith('.mp4'):
                 abort(403)
         elif file_type == 'motion_events':
@@ -424,7 +430,7 @@ def download_file(file_type, filename):
 def delete_file(file_type, filename):
     try:
         if file_type == 'videos':
-            base_dir = '/home/oli/motioneye/videos'
+            base_dir = VIDEOS_DIR
             if not filename.endswith('.mp4'):
                 abort(403)
         elif file_type == 'motion_events':

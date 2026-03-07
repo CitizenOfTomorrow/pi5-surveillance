@@ -323,111 +323,25 @@
 
 {% block extra_scripts %}
 <script>
-    let isRecording = false;
+    let pollInterval = null;
 
-    function updateStatus() {
-        fetch('/recording_status')
-            .then(response => response.json())
-            .then(data => {
-                isRecording = data.recording;
-                updateUI();
-            })
-            .catch(error => {
-                console.error('Error fetching status:', error);
-            });
+    function startPolling() {
+        if (pollInterval) return;
+        pollInterval = setInterval(pollState, 3000);
     }
 
-    function updateUI() {
-        const btn = document.getElementById('recordBtn');
-        const status = document.getElementById('status');
-
-        if (isRecording) {
-            btn.textContent = '⏹️ Stop Recording';
-            btn.className = 'btn btn-stop';
-            status.textContent = 'Recording...';
-            status.className = 'status recording';
-        } else {
-            btn.textContent = 'Start Recording';
-            btn.className = 'btn btn-start';
-            status.textContent = 'Ready';
-            status.className = 'status';
+    function stopPolling() {
+        if (pollInterval) {
+            clearInterval(pollInterval);
+            pollInterval = null;
         }
-    }
-
-    function toggleRecording() {
-        fetch('/toggle_recording', {
-            method: 'POST'
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.error) {
-                alert('Error: ' + data.error);
-            } else {
-                isRecording = data.recording;
-                updateUI();
-                if (!isRecording) {
-                    alert('Recording saved: ' + data.filename);
-                }
-            }
-        })
-        .catch(error => {
-            alert('Error: ' + error);
-        });
-    }
-
-    function sendTelegram() {
-        const message = document.getElementById('telegramMessage').value.trim();
-        const snapshot = document.getElementById('telegramSnapshot').checked;
-        const btn = document.getElementById('telegramBtn');
-        const statusEl = document.getElementById('telegramStatus');
-
-        if (!message) {
-            alert('Please enter a message.');
-            return;
-        }
-
-        btn.disabled = true;
-        btn.textContent = 'Sending...';
-        statusEl.style.display = 'none';
-
-        fetch('/send_telegram', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message, snapshot })
-        })
-        .then(r => r.json())
-        .then(data => {
-            if (data.error) {
-                statusEl.textContent = '❌ Error: ' + data.error;
-                statusEl.style.background = '#e74c3c';
-                statusEl.style.color = 'white';
-            } else {
-                statusEl.textContent = '✅ Message sent!';
-                statusEl.style.background = '#27ae60';
-                statusEl.style.color = 'white';
-                document.getElementById('telegramMessage').value = '';
-                document.getElementById('telegramSnapshot').checked = false;
-            }
-            statusEl.style.display = 'block';
-            setTimeout(() => statusEl.style.display = 'none', 4000);
-        })
-        .catch(err => {
-            statusEl.textContent = '❌ Error: ' + err;
-            statusEl.style.background = '#e74c3c';
-            statusEl.style.color = 'white';
-            statusEl.style.display = 'block';
-        })
-        .finally(() => {
-            btn.disabled = false;
-            btn.textContent = 'Send via Telegram';
-        });
     }
 
     function applyState(data) {
-        // Surveillance button
-        const sBtn   = document.getElementById('surveillanceBtn');
-        const sStat  = document.getElementById('surveillanceStatus');
-        const mCard  = document.getElementById('motionCard');
+        // Surveillance
+        const sBtn  = document.getElementById('surveillanceBtn');
+        const sStat = document.getElementById('surveillanceStatus');
+        const mCard = document.getElementById('motionCard');
 
         if (data.active) {
             sBtn.textContent  = 'Deactivate';
@@ -435,21 +349,38 @@
             sStat.textContent = '🟢 Active — camera running';
             sStat.className   = 'surveillance-status active';
             mCard.classList.remove('inactive');
+            startPolling();
         } else {
             sBtn.textContent  = 'Activate';
             sBtn.className    = 'btn btn-surveillance-on';
             sStat.textContent = '⬜ Idle — camera inactive';
             sStat.className   = 'surveillance-status';
             mCard.classList.add('inactive');
+            stopPolling();
         }
 
-        // Motion toggle
+        // Recording
+        const rBtn   = document.getElementById('recordBtn');
+        const rStat  = document.getElementById('status');
+        if (data.recording) {
+            rBtn.textContent  = '⏹️ Stop Recording';
+            rBtn.className    = 'btn btn-stop';
+            rStat.textContent = 'Recording...';
+            rStat.className   = 'status recording';
+        } else {
+            rBtn.textContent  = '🔴 Start Recording';
+            rBtn.className    = 'btn btn-start';
+            rStat.textContent = 'Ready';
+            rStat.className   = 'status';
+        }
+
+        // Motion detection
         const mToggle = document.getElementById('motionToggle');
         const mLabel  = document.getElementById('motionToggleLabel');
         const mStatus = document.getElementById('motionStatus');
         const mLast   = document.getElementById('lastMotion');
 
-        mToggle.checked   = data.motion_enabled;
+        mToggle.checked    = data.motion_enabled;
         mLabel.textContent = data.motion_enabled ? 'Enabled' : 'Disabled';
         mLast.textContent  = data.last_motion;
 
@@ -478,17 +409,60 @@
 
     function toggleMotionDetection() {
         fetch('/toggle_motion_detection', { method: 'POST' })
-            .then(r => r.json())
-            .then(data => {
-                // motion endpoint returns {enabled, last_motion} — wrap for applyState
-                fetch('/surveillance_status').then(r => r.json()).then(applyState);
-            })
+            .then(() => pollState())
             .catch(() => {});
     }
 
+    function toggleRecording() {
+        fetch('/toggle_recording', { method: 'POST' })
+            .then(r => r.json())
+            .then(data => {
+                if (data.error) { alert('Error: ' + data.error); return; }
+                if (!data.recording) alert('Recording saved: ' + data.filename);
+                pollState();
+            })
+            .catch(err => alert('Error: ' + err));
+    }
+
+    function sendTelegram() {
+        const message = document.getElementById('telegramMessage').value.trim();
+        const snapshot = document.getElementById('telegramSnapshot').checked;
+        const btn = document.getElementById('telegramBtn');
+        const statusEl = document.getElementById('telegramStatus');
+        if (!message) { alert('Please enter a message.'); return; }
+        btn.disabled = true;
+        btn.textContent = '⏳ Sending...';
+        statusEl.style.display = 'none';
+        fetch('/send_telegram', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message, snapshot })
+        })
+        .then(r => r.json())
+        .then(data => {
+            statusEl.textContent = data.error ? '❌ Error: ' + data.error : '✅ Message sent!';
+            statusEl.style.background = data.error ? '#e74c3c' : '#27ae60';
+            statusEl.style.color = 'white';
+            if (!data.error) {
+                document.getElementById('telegramMessage').value = '';
+                document.getElementById('telegramSnapshot').checked = false;
+            }
+            statusEl.style.display = 'block';
+            setTimeout(() => statusEl.style.display = 'none', 4000);
+        })
+        .catch(err => {
+            statusEl.textContent = '❌ Error: ' + err;
+            statusEl.style.background = '#e74c3c';
+            statusEl.style.color = 'white';
+            statusEl.style.display = 'block';
+        })
+        .finally(() => {
+            btn.disabled = false;
+            btn.textContent = '✈️ Send via Telegram';
+        });
+    }
+
+    // Single fetch on load — starts polling only if surveillance is already active
     pollState();
-    updateStatus();
-    setInterval(pollState, 3000);
-    setInterval(updateStatus, 2000);
 </script>
 {% endblock %}
