@@ -26,6 +26,8 @@ This app is built using [Picamera2](https://github.com/raspberrypi/picamera2), O
 ### Telegram integration
 - Automatic motion alerts: photo message sent whenever motion is detected (with debounce to avoid spam)
 
+![Telegram alert example](docs/telegram-alert-example.jpg)
+
 ### Recording
 - Manual start/stop recording to H.264, auto-converted to MP4 via ffmpeg
 - Recordings saved to `videos/`
