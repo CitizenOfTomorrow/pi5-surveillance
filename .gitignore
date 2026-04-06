@@ -1,4 +1,7 @@
 *.jpg
 *.mp4
 .env
+.venv/
 __pycache__/!docs/*.jpg
+__pycache__/
+

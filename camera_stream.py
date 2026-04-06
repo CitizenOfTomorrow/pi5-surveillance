@@ -1,14 +1,10 @@
 from flask import Flask, Response, jsonify, render_template, request, send_file, abort
-from picamera2 import Picamera2
-from picamera2.encoders import H264Encoder
-from picamera2.outputs import FileOutput
 import cv2
 import time
 import os
 import threading
 from datetime import datetime
 from zoneinfo import ZoneInfo
-import subprocess
 from dotenv import load_dotenv
 import sendtelegram
 
@@ -35,17 +31,16 @@ MOTION_NOISE_LEVEL      = int(os.getenv('MOTION_NOISE_LEVEL', 32))        # per-
 MOTION_EMA_ALPHA        = float(os.getenv('MOTION_EMA_ALPHA', 0.5))       # exponential moving average weight for new frame
 MOTION_DEBOUNCE_TIME    = float(os.getenv('MOTION_DEBOUNCE_TIME', 10.0))  # seconds between alerts
 
-# Initialize the camera but do NOT start it — camera.start() is what burns CPU
-camera = Picamera2()
-video_config = camera.create_video_configuration(main={"size": (1920, 1080)})
-camera.configure(video_config)
-# camera starts stopped; toggle_surveillance will call camera.start()/stop()
+# MacBook camera via OpenCV — opened/released alongside surveillance state
+cap = cv2.VideoCapture(0)
+cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
+cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
+cap.release()  # start released; toggle_surveillance will open/release it
 
 # Recording state
 is_recording = False
 current_recording_filename = None
-encoder = None
-output = None
+video_writer = None
 recording_lock = threading.Lock()
 
 # Motion detection state
@@ -84,9 +79,15 @@ def capture_loop():
                 latest_frame = None
             continue
 
-        frame = camera.capture_array()
+        ret, frame = cap.read()
+        if not ret:
+            time.sleep(0.033)
+            continue
         with latest_frame_lock:
-            latest_frame = frame
+            latest_frame = frame.copy()
+        with recording_lock:
+            if is_recording and video_writer is not None:
+                video_writer.write(frame)
         time.sleep(0.033)  # ~30 fps
 
 _capture_thread = threading.Thread(target=capture_loop, daemon=True)
@@ -118,10 +119,8 @@ def motion_detection_loop():
             time.sleep(0.1)
             continue
 
-        try:
-            frame_bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
-        except cv2.error:
-            frame_bgr = frame
+        # OpenCV VideoCapture already delivers BGR frames
+        frame_bgr = frame
 
         # Step 1 — grayscale only, no blur (noise gate handles per-pixel noise)
         gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
@@ -233,8 +232,9 @@ def toggle_surveillance():
         turning_on = surveillance_active
 
     if turning_on:
-        camera.start()
-        camera.set_controls({"AfMode": 0, "LensPosition": 0.0})
+        cap.open(0)
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
         surveillance_event.set()
     else:
         with motion_detection_lock:
@@ -242,7 +242,7 @@ def toggle_surveillance():
         surveillance_event.clear()
         with latest_frame_lock:
             latest_frame = None
-        camera.stop()
+        cap.release()
 
     return jsonify({
         'active': surveillance_active,
@@ -271,7 +271,10 @@ def toggle_motion_detection():
 @app.route('/motion_detected', methods=['GET', 'POST'])
 def motion_detected():
     try:
-        frame = camera.capture_array()
+        with latest_frame_lock:
+            frame = latest_frame.copy() if latest_frame is not None else None
+        if frame is None:
+            return {'status': 'error', 'message': 'No frame available — surveillance not active'}, 503
         os.makedirs(MOTION_EVENTS_DIR, exist_ok=True)
         timestamp = datetime.now(ZoneInfo('Europe/Helsinki')).strftime('%Y-%m-%dT%H:%M:%S%z')
         filename = os.path.join(MOTION_EVENTS_DIR, f'motion_{timestamp}.jpg')
@@ -286,33 +289,25 @@ def record_page():
 
 @app.route('/toggle_recording', methods=['POST'])
 def toggle_recording():
-    global is_recording, current_recording_filename, encoder, output
+    global is_recording, current_recording_filename, video_writer
 
     with recording_lock:
         try:
             if not is_recording:
                 os.makedirs(VIDEOS_DIR, exist_ok=True)
                 timestamp = datetime.now(ZoneInfo('Europe/Helsinki')).strftime('%Y-%m-%dT%H:%M:%S%z')
-                temp_filename = os.path.join(VIDEOS_DIR, f'recording_{timestamp}.h264')
                 current_recording_filename = os.path.join(VIDEOS_DIR, f'recording_{timestamp}.mp4')
-                encoder = H264Encoder(bitrate=10000000)
-                output = FileOutput(temp_filename)
-                camera.start_encoder(encoder, output)
+                width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+                height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+                video_writer = cv2.VideoWriter(current_recording_filename, fourcc, 30.0, (width, height))
                 is_recording = True
                 return jsonify({'recording': True, 'filename': os.path.basename(current_recording_filename)})
             else:
-                camera.stop_encoder(encoder)
-                temp_filename = current_recording_filename.replace('.mp4', '.h264')
-                if os.path.exists(temp_filename):
-                    subprocess.run([
-                        'ffmpeg', '-r', '30', '-i', temp_filename,
-                        '-c:v', 'copy', '-r', '30', '-y',
-                        current_recording_filename
-                    ], check=True, capture_output=True)
-                    os.remove(temp_filename)
                 is_recording = False
-                encoder = None
-                output = None
+                if video_writer is not None:
+                    video_writer.release()
+                    video_writer = None
                 filename = os.path.basename(current_recording_filename)
                 return jsonify({'recording': False, 'filename': filename})
         except Exception as e:
@@ -332,42 +327,15 @@ def focus_page():
 
 @app.route('/set_focus_mode', methods=['POST'])
 def set_focus_mode():
-    try:
-        data = request.get_json()
-        mode = data.get('mode', 0)
-        if mode == 0:
-            camera.set_controls({"AfMode": 0})
-        elif mode == 1:
-            camera.set_controls({"AfMode": 1, "AfTrigger": 1})
-        elif mode == 2:
-            camera.set_controls({"AfMode": 2})
-        return jsonify({'success': True, 'mode': mode})
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    return jsonify({'error': 'Focus control not supported on this camera'}), 501
 
 @app.route('/set_focus_position', methods=['POST'])
 def set_focus_position():
-    try:
-        data = request.get_json()
-        position = float(data.get('position', 0.0))
-        camera.set_controls({"AfMode": 0, "LensPosition": position})
-        time.sleep(0.2)
-        metadata = camera.capture_metadata()
-        actual_position = metadata.get('LensPosition', 0.0)
-        return jsonify({'success': True, 'position': position, 'actual_position': actual_position})
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    return jsonify({'error': 'Focus control not supported on this camera'}), 501
 
 @app.route('/get_focus_status')
 def get_focus_status():
-    try:
-        metadata = camera.capture_metadata()
-        return jsonify({
-            'mode': metadata.get('AfMode', 0) or 0,
-            'position': metadata.get('LensPosition', 0.0) or 0.0,
-        })
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    return jsonify({'mode': 0, 'position': 0.0})
 
 @app.route('/files')
 def files_page():
@@ -456,7 +424,10 @@ def send_telegram():
         if not message:
             return jsonify({'error': 'No message provided'}), 400
         if include_snapshot:
-            frame = camera.capture_array()
+            with latest_frame_lock:
+                frame = latest_frame.copy() if latest_frame is not None else None
+            if frame is None:
+                return jsonify({'error': 'No frame available — surveillance not active'}), 503
             snapshot_path = '/tmp/telegram_snapshot.jpg'
             cv2.imwrite(snapshot_path, frame)
             sendtelegram.send_photo(TELEGRAM_API_KEY, TELEGRAM_CHAT_ID, snapshot_path, caption=message)
